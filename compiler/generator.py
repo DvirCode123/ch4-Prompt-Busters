@@ -35,7 +35,9 @@ def _condition(c: Condition, timezone: str) -> dict:
         return {"type": kind, "start": c.start, "end": c.end, "timezone": timezone}
     if isinstance(c, Approval):
         kind = "approval" if c.given else "no_approval"
-        return {"type": kind, "approver_role": c.role}
+        # The approver is never the requester. Spelled out so that the rule the
+        # runtime enforces is in the artifact and not only in a document.
+        return {"type": kind, "approver_role": c.role, "allow_self_approval": False}
     raise TypeError(f"cannot emit condition: {c!r}")
 
 

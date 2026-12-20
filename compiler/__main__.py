@@ -28,19 +28,26 @@ def main() -> int:
     for w in result.warnings:
         print(w, file=sys.stderr)
 
-    # Write both files next to their final place, then rename, so the runtime
-    # never sees a half-written policy.
+    # Write next to the final place, then rename, so the runtime never sees a
+    # half-written policy.
     os.makedirs(opts.out, exist_ok=True)
-    outputs = {"policy.json": result.policy, "trace.json": result.trace}
-    for name, data in outputs.items():
+    outputs = {
+        "policy.json": json.dumps(result.policy, indent=2),
+        "trace.json": json.dumps(result.trace, indent=2),
+        "tests.json": json.dumps(result.tests, indent=2),
+        "permissions.txt": "\n".join(result.permissions),
+    }
+    for name, text in outputs.items():
         with open(os.path.join(opts.out, name + ".tmp"), "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-            f.write("\n")
+            f.write(text + "\n")
     for name in outputs:
         os.replace(os.path.join(opts.out, name + ".tmp"), os.path.join(opts.out, name))
 
-    print(f"Compiled {len(result.trace)} policies into {len(result.policy['rules'])} rules "
-          f"({len(result.warnings)} warnings) -> {opts.out}/")
+    print("Effective permissions:")
+    for line in result.permissions:
+        print("  " + line)
+    print(f"Compiled {len(result.trace)} policies into {len(result.policy['rules'])} rules, "
+          f"{len(result.tests)} test cases ({len(result.warnings)} warnings) -> {opts.out}/")
     return 0
 
 
