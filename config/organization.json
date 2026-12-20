@@ -1,0 +1,9 @@
+{
+  "timezone": "Asia/Jerusalem",
+  "roles": ["minion", "supervisor", "security_officer"],
+  "resources": {
+    "avl_database": ["read", "write"],
+    "vault_credentials": ["read", "export"],
+    "shrink_ray": ["withdraw"]
+  }
+}

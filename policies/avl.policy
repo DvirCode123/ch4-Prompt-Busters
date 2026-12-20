@@ -1,0 +1,9 @@
+# AVL security policy (example - replace with the team's final policies)
+
+AVL-001: ALLOW minion TO read vault_credentials
+         ONLY WHEN TIME BETWEEN 08:00 AND 18:00
+
+AVL-002: ALLOW minion TO withdraw shrink_ray
+         ONLY WHEN APPROVAL BY supervisor AND TIME BETWEEN 08:00 AND 18:00
+
+AVL-003: DENY minion TO export vault_credentials
