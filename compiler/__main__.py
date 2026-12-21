@@ -1,57 +1,163 @@
-"""Usage: python -m compiler policies/avl.policy [--org FILE] [--out DIR]"""
+"""Command-line interface for the AVL Policy Compiler."""
+
+from __future__ import annotations
+
 import argparse
 import json
 import os
 import sys
+import tempfile
 
-from .diagnostics import CompilationError
-from .pipeline import compile_policy
-from .semantic import ConfigError, Organization
+from pathlib import Path
+
+from . import (
+    Compiled,
+    CompilationError,
+    ConfigError,
+    Organization,
+    compile_policy,
+)
 
 
-def main() -> int:
-    args = argparse.ArgumentParser(prog="compiler", description="AVL policy compiler")
-    args.add_argument("source")
-    args.add_argument("--org", default="config/organization.json")
-    args.add_argument("--out", default="compiled")
-    opts = args.parse_args()
+def write_artifacts(
+    result: Compiled,
+    output_dir: Path,
+) -> None:
+    """Write compilation artifacts.
 
-    with open(opts.source, encoding="utf-8") as f:
-        source = f.read()
-    try:
-        result = compile_policy(source, Organization.load(opts.org))
-    except ConfigError as e:
-        print(f"Invalid organization file {opts.org}:\n{e}", file=sys.stderr)
-        return 1
-    except CompilationError as e:
-        print(e, file=sys.stderr)
-        print("Compilation failed. No output was written.", file=sys.stderr)
-        return 1
+    Each file is replaced atomically.
+    policy.json is published last.
 
-    for w in result.warnings:
-        print(w, file=sys.stderr)
+    The complete set of artifacts is not an atomic transaction.
+    """
 
-    # Write next to the final place, then rename, so the runtime never sees a
-    # half-written file. The four renames are not one atomic step, so policy.json
-    # goes last: if we are interrupted, the runtime still has the old policy.
-    os.makedirs(opts.out, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
     outputs = {
         "trace.json": json.dumps(result.trace, indent=2),
         "tests.json": json.dumps(result.tests, indent=2),
         "permissions.txt": "\n".join(result.permissions),
         "policy.json": json.dumps(result.policy, indent=2),
     }
-    for name, text in outputs.items():
-        with open(os.path.join(opts.out, name + ".tmp"), "w", encoding="utf-8") as f:
-            f.write(text + "\n")
-    for name in outputs:
-        os.replace(os.path.join(opts.out, name + ".tmp"), os.path.join(opts.out, name))
 
+    temporary_files: dict[str, Path] = {}
+
+    try:
+        # Prepare all artifacts before publishing any of them.
+        for name, content in outputs.items():
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=output_dir,
+                prefix=f".{name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as file:
+                temporary_files[name] = Path(file.name)
+                file.write(content + "\n")
+
+        # Publish artifacts, with policy.json last.
+        for name, temporary_path in temporary_files.items():
+            os.replace(
+                temporary_path,
+                output_dir / name,
+            )
+
+    finally:
+        # Remove temporary files that were not published.
+        for temporary_path in temporary_files.values():
+            temporary_path.unlink(missing_ok=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        prog="compiler",
+        description="AVL Policy Compiler",
+    )
+
+    parser.add_argument(
+        "source",
+        type=Path,
+        help="Path to the policy source file",
+    )
+
+    parser.add_argument(
+        "--org",
+        type=Path,
+        default=Path("config/organization.json"),
+        help="Path to the organization configuration",
+    )
+
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=Path("compiled"),
+        help="Output directory",
+    )
+
+    args = parser.parse_args()
+
+    # Load and compile the policy.
+    try:
+        source = args.source.read_text(encoding="utf-8")
+        organization = Organization.load(args.org)
+
+        result = compile_policy(
+            source,
+            organization,
+        )
+
+    except ConfigError as error:
+        print(
+            f"Invalid organization configuration:\n{error}",
+            file=sys.stderr,
+        )
+        return 1
+
+    except CompilationError as error:
+        print(error, file=sys.stderr)
+        print(
+            "Compilation failed. No output was written.",
+            file=sys.stderr,
+        )
+        return 1
+
+    except (OSError, UnicodeError) as error:
+        print(
+            f"Failed to read input: {error}",
+            file=sys.stderr,
+        )
+        return 1
+
+    # Display static analysis warnings.
+    for warning in result.warnings:
+        print(warning, file=sys.stderr)
+
+    # Publish the compiled artifacts.
+    try:
+        write_artifacts(result, args.out)
+
+    except OSError as error:
+        print(
+            f"Failed to write compilation artifacts: {error}",
+            file=sys.stderr,
+        )
+        return 1
+
+    # Display effective permissions.
     print("Effective permissions:")
-    for line in result.permissions:
-        print("  " + line)
-    print(f"Compiled {len(result.trace)} policies into {len(result.policy['rules'])} rules, "
-          f"{len(result.tests)} test cases ({len(result.warnings)} warnings) -> {opts.out}/")
+
+    for permission in result.permissions:
+        print(f"  {permission}")
+
+    print(
+        f"Compiled {len(result.trace)} policies into "
+        f"{len(result.policy['rules'])} rules, "
+        f"{len(result.tests)} test cases "
+        f"({len(result.warnings)} warnings) "
+        f"-> {args.out}/"
+    )
+
     return 0
 
 
