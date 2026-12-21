@@ -10,6 +10,12 @@ import tempfile
 
 from pathlib import Path
 
+from .translation import (
+    TranslationError,
+    compile_english,
+    write_candidate,
+)
+
 from . import (
     Compiled,
     CompilationError,
@@ -89,23 +95,49 @@ def main() -> int:
     )
 
     parser.add_argument(
+        "--input-format",
+        choices=["dsl", "english"],
+        default="dsl",
+        help="Policy source format (default: dsl)",
+    )
+
+    parser.add_argument(
         "--out",
         type=Path,
-        default=Path("compiled"),
-        help="Output directory",
+        default=None,
+        help="Output directory for compilation artifacts",
     )
 
     args = parser.parse_args()
 
+    if args.out is None:
+        args.out = (
+            Path("candidates")
+            if args.input_format == "english"
+            else Path("compiled")
+        )
+
     # Load and compile the policy.
+    candidate_dsl = None
+
     try:
         source = args.source.read_text(encoding="utf-8")
         organization = Organization.load(args.org)
 
-        result = compile_policy(
-            source,
-            organization,
-        )
+        if args.input_format == "english":
+            translated = compile_english(
+                source,
+                organization,
+            )
+
+            candidate_dsl = translated.dsl
+            result = translated.compiled
+
+        else:
+            result = compile_policy(
+                source,
+                organization,
+            )
 
     except ConfigError as error:
         print(
@@ -118,6 +150,20 @@ def main() -> int:
         print(error, file=sys.stderr)
         print(
             "Compilation failed. No output was written.",
+            file=sys.stderr,
+        )
+        return 1
+
+    except TranslationError as error:
+        print(
+            f"Translation failed: {error}",
+            file=sys.stderr,
+        )
+        return 1
+
+    except ValueError as error:
+        print(
+            f"Invalid input: {error}",
             file=sys.stderr,
         )
         return 1
@@ -135,6 +181,21 @@ def main() -> int:
 
     # Publish the compiled artifacts.
     try:
+        if candidate_dsl is not None:
+            args.out.mkdir(parents=True, exist_ok=True)
+
+            args.out = Path(
+                tempfile.mkdtemp(
+                    prefix="candidate-",
+                    dir=args.out,
+                )
+            )
+
+            write_candidate(
+                candidate_dsl,
+                args.out / "translated.policy",
+            )
+
         write_artifacts(result, args.out)
 
     except OSError as error:
@@ -157,6 +218,18 @@ def main() -> int:
         f"({len(result.warnings)} warnings) "
         f"-> {args.out}/"
     )
+
+    if candidate_dsl is not None:
+        print(
+            "\nCandidate policy generated successfully."
+        )
+        print(
+            "Review translated.policy and permissions.txt "
+            "before deployment."
+        )
+        print(
+            "The candidate was not automatically deployed."
+        )
 
     return 0
 

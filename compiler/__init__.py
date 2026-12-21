@@ -32,6 +32,9 @@ from .pipeline import (
     compile_policy,
 )
 
+# Optional English translation
+from compiler.translation import compile_english
+
 
 __all__ = [
     # Main compiler API
