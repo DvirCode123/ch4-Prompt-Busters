@@ -6,7 +6,7 @@ import sys
 
 from .diagnostics import CompilationError
 from .pipeline import compile_policy
-from .semantic import Organization
+from .semantic import ConfigError, Organization
 
 
 def main() -> int:
@@ -20,6 +20,9 @@ def main() -> int:
         source = f.read()
     try:
         result = compile_policy(source, Organization.load(opts.org))
+    except ConfigError as e:
+        print(f"Invalid organization file {opts.org}:\n{e}", file=sys.stderr)
+        return 1
     except CompilationError as e:
         print(e, file=sys.stderr)
         print("Compilation failed. No output was written.", file=sys.stderr)
@@ -29,13 +32,14 @@ def main() -> int:
         print(w, file=sys.stderr)
 
     # Write next to the final place, then rename, so the runtime never sees a
-    # half-written policy.
+    # half-written file. The four renames are not one atomic step, so policy.json
+    # goes last: if we are interrupted, the runtime still has the old policy.
     os.makedirs(opts.out, exist_ok=True)
     outputs = {
-        "policy.json": json.dumps(result.policy, indent=2),
         "trace.json": json.dumps(result.trace, indent=2),
         "tests.json": json.dumps(result.tests, indent=2),
         "permissions.txt": "\n".join(result.permissions),
+        "policy.json": json.dumps(result.policy, indent=2),
     }
     for name, text in outputs.items():
         with open(os.path.join(opts.out, name + ".tmp"), "w", encoding="utf-8") as f:

@@ -1,8 +1,12 @@
-"""Static analysis of the lowered rules: dead, narrowed and redundant policies.
+"""Static analysis of the lowered rules: dead, overridden and redundant rules.
 
 Runtime semantics assumed here: deny overrides allow, default is deny.
 A rule's time condition is treated as a set of minutes of the day, which makes
 "overlaps" and "is contained in" plain set operations.
+
+W301 (never takes effect) is exact. W302 (partly overridden) and W303
+(redundant) compare two rules at a time, so they miss an allow rule that is
+only redundant because several others cover it together.
 """
 from __future__ import annotations
 
@@ -17,37 +21,78 @@ Target = tuple[str, str, str]   # (role, action, resource)
 
 
 def analyze(rules: list[Rule]) -> list[Diagnostic]:
-    found: dict[tuple, Diagnostic] = {}
+    """Warnings name generated rules (AVL-001-B), not whole policies: with ONLY
+    WHEN one policy becomes several rules and they can fare differently."""
+    warnings = []
 
-    def warn(code, subject: Rule, other: Rule, text: str):
-        s, o = subject.source, other.source
-        key = (code, s.policy_id, o.policy_id)
-        found.setdefault(key, Diagnostic(
-            code, f"{s.policy_id} {text.format(other=o.policy_id)}",
-            s.line, s.column, Severity.WARNING))
+    def warn(code: str, subject: Rule, text: str):
+        warnings.append(Diagnostic(code, f"{subject.id} {text}", subject.source.line,
+                                   subject.source.column, Severity.WARNING))
 
-    for a, b in combinations(rules, 2):
-        if a.source.policy_id == b.source.policy_id or _target(a) != _target(b):
+    by_target: dict[Target, list[Rule]] = {}
+    for r in rules:
+        by_target.setdefault(_target(r), []).append(r)
+
+    for own in by_target.values():
+        dead = set()
+        for allow in own:
+            if allow.effect == "allow" and (blockers := _blockers(allow, own)):
+                dead.add(allow)
+                ids = ", ".join(d.id for d in blockers)
+                verb = "denies" if len(blockers) == 1 else "together deny"
+                warn("W301", allow, f"never takes effect: {ids} {verb} everything it allows")
+
+        for a, b in combinations(own, 2):
+            if a.source.policy_id == b.source.policy_id:
+                continue
+            if a.effect == b.effect:
+                if _covers(a, b):
+                    warn("W303", b, f"is redundant: {a.id} already covers it")
+                elif _covers(b, a):
+                    warn("W303", a, f"is redundant: {b.id} already covers it")
+                continue
+            allow, deny = (a, b) if a.effect == "allow" else (b, a)
+            if allow not in dead and (shared := _overlap(allow, deny)):
+                # Say under which approvals the override happens; without this a
+                # conditional override reads as an unconditional one.
+                needs = {**approvals(allow), **approvals(deny)}
+                when = "".join(f" {'with' if given else 'without'} approval by {role}"
+                               for role, given in sorted(needs.items()))
+                warn("W302", allow, f"is overridden by {deny.id} during {format_ranges(shared)}{when}")
+    return warnings
+
+
+def _blockers(allow: Rule, own: list[Rule]) -> list[Rule]:
+    """The deny rules that leave `allow` nothing to grant; empty if some request gets through.
+
+    This check is exact, not pairwise: it also finds an allow rule that no single
+    deny rule covers but several cover together.
+    """
+    denies = [d for d in own if d.effect == "deny"]
+    for approved_by in approver_sets(own):
+        if not _applies(allow, approved_by):
             continue
-        if a.effect == b.effect:
-            if _covers(a, b):
-                warn("W303", b, a, "is redundant: {other} already covers it")
-            elif _covers(b, a):
-                warn("W303", a, b, "is redundant: {other} already covers it")
-            continue
-        allow, deny = (a, b) if a.effect == "allow" else (b, a)
-        if _covers(deny, allow):
-            warn("W301", allow, deny, "never takes effect: {other} denies everything it allows")
-        elif shared := _overlap(allow, deny):
-            warn("W302", allow, deny, "is overridden by {other} during " + format_ranges(shared))
-    return list(found.values())
+        blocked = frozenset().union(*(minutes(d) for d in denies if _applies(d, approved_by)))
+        if minutes(allow) - blocked:
+            return []
+    return [d for d in denies if _overlap(allow, d)]
+
+
+def approver_sets(rules: list[Rule]):
+    """Every combination of the approver roles these rules mention, smallest first."""
+    roles = sorted({role for r in rules for role in approvals(r)})
+    for size in range(len(roles) + 1):
+        yield from combinations(roles, size)
+
+
+def _applies(r: Rule, approved_by) -> bool:
+    return all((role in approved_by) == given for role, given in approvals(r).items())
 
 
 def matching(rules: list[Rule], target: Target, minute: int, approved_by=()) -> list[Rule]:
     """The rules that apply to one request. `approved_by` is the set of roles that approved it."""
     return [r for r in rules
-            if _target(r) == target and minute in minutes(r)
-            and all((role in approved_by) == given for role, given in approvals(r).items())]
+            if _target(r) == target and minute in minutes(r) and _applies(r, approved_by)]
 
 
 def decide(rules: list[Rule], target: Target, minute: int, approved_by=()) -> str:

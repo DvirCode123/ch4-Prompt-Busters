@@ -5,9 +5,7 @@ compiler can tell that a rule is well-formed, not that it says what was meant.
 """
 from __future__ import annotations
 
-from itertools import combinations
-
-from .analysis import DAY, approvals, decide, format_ranges
+from .analysis import DAY, approver_sets, decide, format_ranges
 from .ir import Rule
 from .semantic import Organization
 
@@ -17,13 +15,6 @@ def targets(org: Organization):
         for resource in sorted(org.resources):
             for action in sorted(org.resources[resource]):
                 yield role, action, resource
-
-
-def approver_sets(rules: list[Rule]):
-    """Every combination of the approver roles these rules mention, smallest first."""
-    roles = sorted({role for r in rules for role in approvals(r)})
-    for size in range(len(roles) + 1):
-        yield from combinations(roles, size)
 
 
 def effective_permissions(rules: list[Rule], org: Organization) -> list[str]:

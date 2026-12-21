@@ -46,11 +46,31 @@ Notes for the runtime:
   does not count, whatever role the requester has.
 - An unknown condition type must be treated as an error and the request denied.
 
+### Trusted context and failing closed
+
+The request tells the runtime who is asking and for what. Everything a
+condition is evaluated against must come from the runtime's own sources, never
+from the agent's message:
+
+- the requester's role: from the authenticated session;
+- the time: from the runtime's clock, converted to the rule's `timezone`;
+- approvals: from the runtime's own approval records, bound to this requester,
+  action and resource, and still valid.
+
+If any of these cannot be obtained (no authenticated identity, clock or
+timezone data unavailable, approval store unreachable), the request is denied.
+The same applies if `policy.json` is missing or cannot be parsed. A condition
+that cannot be evaluated never counts as holding, and never counts as not
+holding in a way that would let an allow rule win.
+
 ## trace.json
 
 One entry per source policy: its label, line, source text, the kind of
 transformation (`allow`, `deny`, `allow_only`) and the ids of the rules it
 produced. Use it to go from a rule id in the audit log back to the policy text.
+
+The source text is found by line number. If two policies start on the same
+line, both entries show that whole line.
 
 ## tests.json
 
@@ -78,10 +98,27 @@ One line per role, action and resource in the organization: when it is
 allowed once all rules are combined. Read it before deploying a policy,
 especially one that was translated from English by an LLM.
 
+## Limits
+
+- The four files are each replaced atomically, but not as one unit.
+  `policy.json` is replaced last, so an interrupted run leaves the old policy
+  in place; the other three files may then be newer than the policy.
+- `ONLY WHEN` takes at most 25 conditions (deny rule ids run from `-B` to `-Z`).
+  More is a compile error (E212), never a silently dropped condition.
+- Time windows cannot cross midnight and there are no days of the week.
+- Rules match exact names. There are no wildcards and no role hierarchy.
+
 ## Compiler diagnostics
 
 | range | stage |
 |---|---|
 | E0xx, E1xx | lexer, parser |
 | E2xx | semantic checks against `config/organization.json` |
-| W3xx | analysis: W301 policy never takes effect, W302 partly overridden, W303 redundant |
+| W3xx | analysis, per generated rule: W301 never takes effect, W302 partly overridden, W303 redundant |
+
+W301 is exact: it also reports an allow rule that several deny rules cover only
+together. W302 and W303 compare two rules at a time.
+
+`config/organization.json` is validated before anything is compiled: a known
+IANA timezone, and role, resource and action names that are lower-case
+identifiers of the policy language and not one of its keywords.

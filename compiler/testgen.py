@@ -7,9 +7,9 @@ the policy that was compiled.
 """
 from __future__ import annotations
 
-from .analysis import decide, format_time, matching, to_minutes
+from .analysis import approver_sets, decide, format_time, matching, to_minutes
 from .ir import Rule, TimeWindow
-from .report import approver_sets, targets
+from .report import targets
 from .semantic import Organization
 
 NOON = 12 * 60

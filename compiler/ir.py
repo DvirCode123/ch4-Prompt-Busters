@@ -10,6 +10,8 @@ from string import ascii_uppercase
 
 from . import ast
 
+DENY_SUFFIXES = ascii_uppercase[1:]   # B..Z, so at most 25 conditions under ONLY WHEN
+
 
 @dataclass(frozen=True)
 class TimeWindow:
@@ -49,7 +51,11 @@ def lower(program: ast.Program) -> list[Rule]:
         if p.only:
             # ALLOW x ONLY WHEN a AND b  also says  DENY x WHEN (not a) OR (not b).
             # The runtime ORs deny rules together, so one deny rule per condition.
-            for letter, c in zip(ascii_uppercase[1:], conditions):
+            # A dropped condition would be a missing deny rule, so refuse rather
+            # than let zip() cut the list short. Semantic check E212 reports this first.
+            if len(conditions) > len(DENY_SUFFIXES):
+                raise ValueError(f"{p.policy_id}: too many conditions under ONLY WHEN")
+            for letter, c in zip(DENY_SUFFIXES, conditions):
                 rules.append(Rule(f"{p.policy_id}-{letter}", p, "deny", (negate(c),)))
     return rules
 
