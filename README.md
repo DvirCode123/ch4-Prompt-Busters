@@ -10,7 +10,7 @@ back to the sentence it came from.
 |---|---|
 | Team | Prompt Busters |
 | Members | Agam Barda ([AgamBarda](https://github.com/AgamBarda)), Dvir Oked-Sechter ([DvirCode123](https://github.com/DvirCode123)), Eden Atad ([eden0atad](https://github.com/eden0atad)), Jonathan Rubin ([jonathanru1](https://github.com/jonathanru1)), Or Schwartz ([Or-Schwartz](https://github.com/Or-Schwartz)) |
-| Demo | `<link to slides or recording>` |
+| Demo | [Demo video](https://drive.google.com/file/d/10DaLMk4gcmacq9CVq4E0nj1cg082fqNF/view?usp=sharing) |
 | Scenario | [SCENARIO.md](SCENARIO.md) |
 | Evidence | [TRACE.md](TRACE.md) |
 | Organizers' guide | [GUIDE.md](GUIDE.md) |
