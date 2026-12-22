@@ -132,9 +132,38 @@ def test_injection_that_fools_the_model_is_still_caught_by_checks():
 
 def test_system_prompt_contains_real_vocabulary_and_rules():
     s = build_system_prompt(VOCAB.roles, VOCAB.resources)
-    for needle in ("minion", "vault_credentials: read, export", "ONLY WHEN",
-                   "half-open", "UNTRUSTED", "ambiguous", "unsupported"):
+
+    for needle in (
+        "minion",
+        "vault_credentials: export, read",
+        "ONLY WHEN",
+        "half-open",
+        "UNTRUSTED",
+        "ambiguous",
+        "unsupported",
+    ):
         assert needle in s
+
+def test_system_prompt_is_independent_of_vocabulary_order():
+    first = build_system_prompt(
+        roles=("supervisor", "minion"),
+        resources={
+            "vault_credentials": ("read", "export"),
+            "avl_database": ("write", "read"),
+        },
+        conditions=("task_active", "clearance_covers"),
+    )
+
+    second = build_system_prompt(
+        roles=("minion", "supervisor"),
+        resources={
+            "avl_database": ("read", "write"),
+            "vault_credentials": ("export", "read"),
+        },
+        conditions=("clearance_covers", "task_active"),
+    )
+
+    assert first == second
 
 
 def test_known_limit_valid_but_reversed_meaning_passes_checks():

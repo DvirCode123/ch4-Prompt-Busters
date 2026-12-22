@@ -59,6 +59,25 @@ Available named conditions:
 - APPROVAL BY role requests an approval requirement.
   It is allowed only in ALLOW policies.
   At most one APPROVAL BY clause is allowed per policy.
+  
+## Restricted policy combinations
+
+- A policy containing APPROVAL BY must be the only
+  ALLOW policy for its role, action and resource.
+
+- A policy containing ONLY WHEN with named conditions
+  must also be the only ALLOW policy for that same
+  role, action and resource.
+
+- Never generate additional ALLOW policies that could
+  bypass mandatory approval or named conditions.
+
+- If the English policy requires a combination that
+  cannot be represented under these restrictions,
+  return status "unsupported".
+
+- Never silently remove, merge or weaken restrictions
+  to make a policy compile.
 
 ## NOT supported (report status "unsupported", do not approximate)
 Days of the week, dates, windows crossing midnight, role hierarchies or
