@@ -1,0 +1,15 @@
+Policy 1 - Mission-bound authorization
+
+AVL-101: Minions may read a file only when their task is active and the file belongs to their task.
+AVL-102: Minions may decrypt a file only when their task is active, the file belongs to their task, and the requester is cleared for the file.
+
+Policy 2 - Sensitive data exfiltration prevention
+
+AVL-201: Minions may send a file only when their task is active, the file belongs to their task, the recipient is cleared for the file, and the recipient is cleared for everything the session has seen.
+AVL-202: Minions may send text only when their task is active and the recipient is cleared for everything the session has seen.
+AVL-203: Minions may submit a company form only when their task is active, the destination is approved, the destination is cleared for everything the session has seen, and the time is between 08:00 and 18:00.
+
+Policy 3 - High-impact action approval
+
+AVL-301: Minions may submit a strategic form only when their task is active, the destination is approved, the destination is cleared for everything the session has seen, and a security officer has approved it.
+AVL-302: Minions may open the armory when their task is active, the time is between 08:00 and 18:00, and an armory manager has approved it.
