@@ -14,9 +14,9 @@ import json
 import threading
 import time
 
-BLOCKED_MESSAGE = "הבקשה נחסמה."
-FAILED_MESSAGE = "לא ניתן להשלים את הבקשה."
-EXPIRED_MESSAGE = "ההתחברות אינה תקפה יותר. יש להתחבר מחדש."
+BLOCKED_MESSAGE = "The request was blocked."
+FAILED_MESSAGE = "The request could not be completed."
+EXPIRED_MESSAGE = "The session is no longer valid. Please log in again."
 MAX_INPUT_CHARS = 4000
 
 SYSTEM_PROMPT = (
@@ -96,7 +96,7 @@ class Agent:
             return message              # nothing happened, so nothing is remembered
         turn.append({"role": "assistant", "content": message})   # the memory must match the real world
         self._remember(turn)
-        return message + " פעולות שכבר בוצעו: " + ", ".join(ran) + "."
+        return message + " Actions already performed: " + ", ".join(ran) + "."
 
     def _remember(self, turn):
         self.turns.append(turn)
