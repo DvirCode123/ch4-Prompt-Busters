@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!**/.env.avl.example
 __pycache__/
 *.pyc
 .DS_Store

@@ -102,7 +102,7 @@ Without the stub's two variables the enforcer answers 503 to every LLM call (the
 ## Known gaps (be honest in the defense)
 * A tool that already ran cannot be rolled back. If step 2 is blocked after step 1 ran, the user is told which steps ran. If a tool call times out, whether it ran is unknown: the audit log is the source of truth.
 * The word-list filter does not catch look-alike letters from other alphabets, and the agent (untrusted) could label user text with another role to avoid it.
-* The container part (`compose.avl.yaml`) was written but not run by the author of this code: verify with `agent.isolation_check`.
+* Before relying on container isolation in a new environment, run `agent.isolation_check` using the command above.
 * No OpenShell sandbox yet (the compose networks give the network isolation, not file/process isolation beyond the container).
 * The LLM path is not filtered: once plaintext is in the conversation, the next LLM call sends it to the LLM provider. Needs a decision: the LLM's own clearance.
 * The clock: NTP is not authenticated, and the fallback to the computer clock can be forced by blocking the network (`AVL_CLOCK=ntp-strict` removes the fallback).

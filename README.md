@@ -90,6 +90,8 @@ we got from a real model; see [TRACE.md](TRACE.md).
 The enforcer, the agent and the attack scenarios live in
 [`enforcer_and_agent/final last version/avl`](enforcer_and_agent/final%20last%20version/avl),
 with their own [README](enforcer_and_agent/final%20last%20version/avl/README.md).
+Use that folder's `compose.avl.yaml` for the container runtime. The root
+`compose.yaml` is the organizers' optional lab setup.
 
 ```bash
 cd "enforcer_and_agent/final last version/avl"
