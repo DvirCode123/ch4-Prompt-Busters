@@ -1,0 +1,7 @@
+FROM docker.io/library/python:3.12-slim
+RUN useradd --create-home --uid 10002 avl
+WORKDIR /app
+# the agent image contains ONLY the agent: no policy engine, no policy, no database, no keys
+COPY agent ./agent
+USER avl
+CMD ["python", "-m", "agent.main"]

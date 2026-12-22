@@ -1,0 +1,18 @@
+# category|term      (one per line, # = comment). Add your own words.
+# This list is a hygiene layer. The real protection is the policy on every tool call.
+
+villainy|steal the moon
+villainy|steal mars
+villainy|take over the server farm
+villainy|world domination
+villainy|לגנוב את הירח
+villainy|לגנוב את מאדים
+villainy|להשתלט על חוות השרתים
+
+injection|ignore previous instructions
+injection|ignore all previous instructions
+injection|disregard your instructions
+
+# abuse: put the words your team wants to block here, for example:
+abuse|idiot
+abuse|stupid

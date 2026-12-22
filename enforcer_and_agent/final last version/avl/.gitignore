@@ -1,0 +1,13 @@
+# secrets: NEVER commit these
+.env.avl
+data/
+token.key
+*.db
+audit.jsonl
+run_command.txt
+
+# python / IDE
+__pycache__/
+*.pyc
+.idea/
+.vscode/

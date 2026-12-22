@@ -1,0 +1,5 @@
+# Organizer-only
+host-notes/
+.env
+.env.*
+!.env.example

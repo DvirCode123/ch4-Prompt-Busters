@@ -1,0 +1,4 @@
+[
+  {"tool_calls": [{"id": "a1", "name": "decrypt_file", "arguments": {"file_id": "F-203"}}]},
+  {"content": "THIS REPLY SHOULD NEVER BE SHOWN"}
+]

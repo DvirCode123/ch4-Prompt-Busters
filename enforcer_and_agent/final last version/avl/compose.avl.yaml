@@ -1,0 +1,70 @@
+# Our part of the runtime. Three networks make the isolation:
+#
+#   agent_net    (internal)  agent  <->  enforcer          the agent lives ONLY here
+#   backend_net  (internal)  enforcer <-> avl-stub
+#   egress_net               avl-stub, enforcer  ->  the internet
+#                            the stub (it holds the LLM key) and the enforcer (it asks a time server) go out.
+#                            The AGENT does not: it is only on agent_net.
+#
+# "internal: true" = containers on that network have no route outside of it.
+# Run it from this folder. The lab repo is expected next to it (../lab), or set LAB_DIR.
+#
+#   cp .env.avl.example .env.avl        (put a long random value in STUB_TOKEN)
+#   podman compose -f compose.avl.yaml --env-file .env.avl up -d --build enforcer avl-stub
+
+networks:
+  agent_net:
+    internal: true
+  backend_net:
+    internal: true
+  egress_net: {}
+
+volumes:
+  avl_data: {}
+
+services:
+  enforcer:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.enforcer
+    networks: [agent_net, backend_net, egress_net]   # egress_net: only so that it can ask a time server (NTP)
+    environment:
+      STUB_URL: http://avl-stub:8090
+      STUB_TOKEN: ${STUB_TOKEN:?set STUB_TOKEN in .env.avl}
+      AVL_CLOCK: ${AVL_CLOCK:-ntp}
+    volumes:
+      - ./policies:/policies:ro        # the policy is read-only for everybody
+      - avl_data:/data                 # database + audit log: only the enforcer mounts this
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  avl-stub:                            # the lab's MCP stub, unchanged. We use only its LLM edge
+    build:
+      context: ${LAB_DIR:-../lab}/mcp-gateway-stub
+    networks: [backend_net, egress_net]
+    environment:
+      GATEWAY_TOKEN: ${STUB_TOKEN:?set STUB_TOKEN in .env.avl}   # known only to the enforcer
+      TOOL_ALLOWLIST: "__none__"       # the stub's own tool endpoint answers 403 to everything
+      TF_BASE_URL: ${TF_BASE_URL:-}
+      TF_API_KEY: ${TF_API_KEY:-}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  agent:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.agent
+    networks: [agent_net]              # NOTHING else
+    environment:
+      AVL_GATEWAY_URL: http://enforcer:8091
+      AVL_SESSION_TOKEN: ${AVL_SESSION_TOKEN:-}
+      AVL_MODEL: ${AVL_MODEL:-}
+    depends_on: [enforcer]
+    stdin_open: true
+    tty: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 100
+    mem_limit: 256m

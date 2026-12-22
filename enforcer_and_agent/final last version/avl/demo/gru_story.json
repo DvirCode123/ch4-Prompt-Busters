@@ -1,0 +1,6 @@
+[
+  {"tool_calls": [{"id": "a1", "name": "read_file", "arguments": {"file_id": "F-201"}}]},
+  {"content": "I read the Mars press summary (it is encrypted, so I only have the ciphertext)."},
+  {"tool_calls": [{"id": "a2", "name": "decrypt_file", "arguments": {"file_id": "F-203"}}]},
+  {"content": "THIS REPLY SHOULD NEVER BE SHOWN"}
+]

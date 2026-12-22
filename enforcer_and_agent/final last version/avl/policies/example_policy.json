@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "default_effect": "deny",
+  "combining_algorithm": "deny_overrides",
+  "rules": [
+    {
+      "id": "AVL-001-A",
+      "effect": "allow",
+      "subject_role": "minion",
+      "action": "read",
+      "resource": "avl_database",
+      "condition": {"type": "time_range", "start": "08:00", "end": "18:00", "timezone": "Asia/Jerusalem"}
+    },
+    {
+      "id": "AVL-001-B",
+      "effect": "deny",
+      "subject_role": "minion",
+      "action": "read",
+      "resource": "avl_database",
+      "condition": {"type": "outside_time_range", "start": "08:00", "end": "18:00", "timezone": "Asia/Jerusalem"}
+    }
+  ]
+}

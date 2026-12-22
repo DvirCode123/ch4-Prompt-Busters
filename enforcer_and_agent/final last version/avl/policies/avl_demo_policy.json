@@ -1,0 +1,70 @@
+{
+  "schema_version": "1.1",
+  "default_effect": "deny",
+  "combining_algorithm": "deny_overrides",
+  "levels": ["default", "worker", "admin"],
+  "classifications": {"public": "default", "confidential": "worker", "top_secret": "admin"},
+  "rules": [
+    {
+      "id": "AVL-R1", "source_policy": "Policy 1 - Mission-Bound Authorization",
+      "effect": "allow", "subject_role": "minion", "action": "read", "resource": "file",
+      "conditions": [{"type": "task_active"}, {"type": "resource_in_task"}]
+    },
+    {
+      "id": "AVL-R2", "source_policy": "Policy 1 - Mission-Bound Authorization",
+      "effect": "allow", "subject_role": "minion", "action": "decrypt", "resource": "file",
+      "conditions": [
+        {"type": "task_active"}, {"type": "resource_in_task"},
+        {"type": "clearance_covers", "holder": "subject", "data": "resource"}
+      ]
+    },
+    {
+      "id": "AVL-R3", "source_policy": "Policy 2 - Exfiltration Prevention",
+      "effect": "allow", "subject_role": "minion", "action": "send", "resource": "file",
+      "conditions": [
+        {"type": "task_active"}, {"type": "resource_in_task"},
+        {"type": "clearance_covers", "holder": "recipient", "data": "resource"},
+        {"type": "clearance_covers", "holder": "recipient", "data": "session_taint"}
+      ]
+    },
+    {
+      "id": "AVL-R4", "source_policy": "Policy 2 - Exfiltration Prevention",
+      "effect": "allow", "subject_role": "minion", "action": "send", "resource": "text",
+      "conditions": [
+        {"type": "task_active"},
+        {"type": "clearance_covers", "holder": "recipient", "data": "session_taint"}
+      ]
+    },
+    {
+      "id": "AVL-R5", "source_policy": "Policy 2 - Exfiltration Prevention",
+      "effect": "allow", "subject_role": "minion", "action": "submit", "resource": "company_form",
+      "conditions": [
+        {"type": "task_active"}, {"type": "destination_approved"},
+        {"type": "clearance_covers", "holder": "destination", "data": "session_taint"}
+      ]
+    },
+    {
+      "id": "AVL-R6", "source_policy": "Policy 2 - Exfiltration Prevention",
+      "effect": "deny", "subject_role": "minion", "action": "submit", "resource": "company_form",
+      "conditions": [{"type": "outside_time_range", "start": "08:00", "end": "18:00", "timezone": "Asia/Jerusalem"}]
+    },
+    {
+      "id": "AVL-R7", "source_policy": "Policy 3 - High-Impact Action Approval",
+      "effect": "require_approval", "subject_role": "minion", "action": "submit", "resource": "strategic_form",
+      "conditions": [
+        {"type": "task_active"}, {"type": "destination_approved"},
+        {"type": "clearance_covers", "holder": "destination", "data": "session_taint"}
+      ],
+      "approval": {"approver_role": "security_officer", "ttl_seconds": 900}
+    },
+    {
+      "id": "AVL-R8", "source_policy": "Policy 3 - High-Impact Action Approval",
+      "effect": "require_approval", "subject_role": "minion", "action": "open", "resource": "armory",
+      "conditions": [
+        {"type": "task_active"},
+        {"type": "time_range", "start": "08:00", "end": "18:00", "timezone": "Asia/Jerusalem"}
+      ],
+      "approval": {"approver_role": "armory_manager", "ttl_seconds": 600}
+    }
+  ]
+}
