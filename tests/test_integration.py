@@ -22,26 +22,31 @@ ORG_CONFIG = {
     "timezone": "Asia/Jerusalem",
     "roles": [
         "minion",
-        "supervisor",
+        "armory_manager",
         "security_officer",
     ],
     "resources": {
-        "avl_database": ["read", "write"],
-        "vault_credentials": ["read", "export"],
-        "shrink_ray": ["withdraw"],
+        "file": ["read", "decrypt", "send"],
+        "company_form": ["submit"],
+        "armory": ["open"],
     },
+    "conditions": {
+        "task_active": {"type": "task_active"},
+        "resource_in_task": {"type": "resource_in_task"},
+    },
+    "approval_ttl_seconds": {"armory_manager": 600},
 }
 
 
 VALID_SOURCE = """
-AVL-001: ALLOW minion TO read vault_credentials
+AVL-001: ALLOW minion TO read file
+ONLY WHEN task_active AND resource_in_task
+
+AVL-002: ALLOW minion TO open armory
 ONLY WHEN TIME BETWEEN 08:00 AND 18:00
+AND APPROVAL BY armory_manager
 
-AVL-002: ALLOW minion TO withdraw shrink_ray
-ONLY WHEN APPROVAL BY supervisor
-AND TIME BETWEEN 08:00 AND 18:00
-
-AVL-003: DENY minion TO export vault_credentials
+AVL-003: DENY minion TO send file
 """
 
 
@@ -55,14 +60,14 @@ def test_public_compiler_api(org):
 
     assert isinstance(result, Compiled)
 
-    assert result.policy["schema_version"] == "1.0"
+    assert result.policy["schema_version"] == "1.1"
     assert result.policy["default_effect"] == "deny"
     assert (
         result.policy["combining_algorithm"]
         == "deny_overrides"
     )
 
-    assert len(result.policy["rules"]) == 6
+    assert len(result.policy["rules"]) == 4
     assert len(result.trace) == 3
     assert result.tests
     assert result.permissions
@@ -70,8 +75,8 @@ def test_public_compiler_api(org):
 
 def test_only_when_lowering(org):
     source = """
-    AVL-001: ALLOW minion TO withdraw shrink_ray
-    ONLY WHEN APPROVAL BY supervisor
+    AVL-001: ALLOW minion TO open armory
+    ONLY WHEN APPROVAL BY armory_manager
     AND TIME BETWEEN 08:00 AND 18:00
     """
 
@@ -82,29 +87,31 @@ def test_only_when_lowering(org):
         for rule in result.policy["rules"]
     }
 
-    assert len(rules) == 3
+    assert len(rules) == 2
 
-    allow = rules["AVL-001-A"]
-    deny_approval = rules["AVL-001-B"]
-    deny_time = rules["AVL-001-C"]
+    gate = rules["AVL-001-A"]
+    deny_time = rules["AVL-001-B"]
 
-    assert allow["effect"] == "allow"
-    assert allow["condition"]["type"] == "all"
-
-    assert deny_approval["effect"] == "deny"
-    assert deny_approval["condition"] == {
-        "type": "no_approval",
-        "approver_role": "supervisor",
-        "allow_self_approval": False,
+    # APPROVAL BY becomes the rule's effect, not a condition.
+    assert gate["effect"] == "require_approval"
+    assert gate["approval"] == {
+        "approver_role": "armory_manager",
+        "ttl_seconds": 600,
     }
+    assert gate["conditions"] == [{
+        "type": "time_range",
+        "start": "08:00",
+        "end": "18:00",
+        "timezone": "Asia/Jerusalem",
+    }]
 
     assert deny_time["effect"] == "deny"
-    assert deny_time["condition"] == {
+    assert deny_time["conditions"] == [{
         "type": "outside_time_range",
         "start": "08:00",
         "end": "18:00",
         "timezone": "Asia/Jerusalem",
-    }
+    }]
 
 
 def test_compilation_is_deterministic(org):
@@ -118,30 +125,33 @@ def test_compilation_is_deterministic(org):
     "source",
     [
         # Lexical error
-        "AVL-001: ALLOW @ minion TO read avl_database",
+        "AVL-001: ALLOW @ minion TO read file",
 
         # Syntax error
-        "AVL-001: ALLOW minion read avl_database",
+        "AVL-001: ALLOW minion read file",
 
         # Unknown role
-        "AVL-001: ALLOW unknown TO read avl_database",
+        "AVL-001: ALLOW unknown TO read file",
 
         # Unsupported action
-        "AVL-001: ALLOW minion TO delete avl_database",
+        "AVL-001: ALLOW minion TO delete file",
 
         # Missing label
-        "ALLOW minion TO read avl_database",
+        "ALLOW minion TO read file",
+
+        # Unknown runtime condition
+        "AVL-001: ALLOW minion TO read file WHEN mission_is_fun",
 
         # Invalid time
         """
-        AVL-001: ALLOW minion TO read avl_database
+        AVL-001: ALLOW minion TO read file
         WHEN TIME BETWEEN 25:00 AND 26:00
         """,
 
         # Invalid ONLY WHEN
         """
-        AVL-001: DENY minion TO read avl_database
-        ONLY WHEN APPROVAL BY supervisor
+        AVL-001: DENY minion TO read file
+        ONLY WHEN TIME BETWEEN 08:00 AND 18:00
         """,
     ],
 )
@@ -168,13 +178,11 @@ def test_trace_maps_generated_rules(org):
 
     assert entries["AVL-001"]["rules"] == [
         "AVL-001-A",
-        "AVL-001-B",
     ]
 
     assert entries["AVL-002"]["rules"] == [
         "AVL-002-A",
         "AVL-002-B",
-        "AVL-002-C",
     ]
 
     assert entries["AVL-003"]["rules"] == [
@@ -199,27 +207,22 @@ def test_generated_approval_and_time_cases(org):
     result = compile_policy(VALID_SOURCE, org)
 
     cases = {
-        (
-            case["context"]["time"],
-            tuple(case["context"]["approved_by"]),
-        ): case["expected"]
+        case["context"]["time"]: case["expected"]
 
         for case in result.tests
 
         if case["request"] == {
             "role": "minion",
-            "action": "withdraw",
-            "resource": "shrink_ray",
+            "action": "open",
+            "resource": "armory",
         }
     }
 
-    assert cases[("07:59", ("supervisor",))] == "deny"
-    assert cases[("08:00", ("supervisor",))] == "allow"
-    assert cases[("17:59", ("supervisor",))] == "allow"
-    assert cases[("18:00", ("supervisor",))] == "deny"
-
-    assert cases[("08:00", ())] == "deny"
-    assert cases[("17:59", ())] == "deny"
+    # Inside the window the runtime must find an approval; outside it is denied.
+    assert cases["07:59"] == "deny"
+    assert cases["08:00"] == "require_approval"
+    assert cases["17:59"] == "require_approval"
+    assert cases["18:00"] == "deny"
 
 
 def run_cli(source, org_path, output_dir):
@@ -279,7 +282,7 @@ def test_cli_creates_artifacts(tmp_path):
         )
     )
 
-    assert len(policy["rules"]) == 6
+    assert len(policy["rules"]) == 4
 
 
 def test_failed_compilation_preserves_artifacts(tmp_path):

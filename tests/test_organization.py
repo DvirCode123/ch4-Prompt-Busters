@@ -2,9 +2,7 @@ import json
 
 import pytest
 
-from compiler.ir import lower
-from compiler.parser import parse
-from compiler.semantic import ConfigError, Organization, check
+from compiler.semantic import ConfigError, Organization
 
 VALID = {
     "timezone": "Asia/Jerusalem",
@@ -57,22 +55,32 @@ def test_unreadable_file_is_a_config_error(tmp_path):
     assert Organization.load(good).timezone == "Asia/Jerusalem"
 
 
-def too_many_conditions():
-    roles = [f"role_{i}" for i in range(26)]
-    src = "P1: ALLOW minion TO read avl_database ONLY WHEN " + " AND ".join(
-        f"APPROVAL BY {r}" for r in roles)
-    org = Organization("Asia/Jerusalem", frozenset(["minion", *roles]),
-                       {"avl_database": frozenset({"read"})})
-    return parse(src), org
+RUNTIME = {
+    "conditions": {"task_active": {"type": "task_active"}},
+    "approval_ttl_seconds": {"supervisor": 600},
+    "levels": ["default", "admin"],
+    "classifications": {"secret": "admin"},
+}
 
 
-def test_more_conditions_than_deny_rule_ids_is_an_error():
-    program, org = too_many_conditions()
-    assert [d.code for d in check(program, org)] == ["E212"]
+def test_runtime_vocabulary_loads():
+    org = Organization.from_dict({**VALID, **RUNTIME})
+    assert org.conditions == {"task_active": {"type": "task_active"}}
+    assert org.approval_ttl == {"supervisor": 600}
+    assert org.levels == ["default", "admin"]
 
 
-def test_lowering_refuses_to_drop_a_condition():
-    # Backstop for callers that skip the semantic check: no silent truncation.
-    program, _ = too_many_conditions()
-    with pytest.raises(ValueError):
-        lower(program)
+@pytest.mark.parametrize("change, expected", [
+    ({"conditions": ["task_active"]}, "conditions: expected an object"),
+    ({"conditions": {"Task Active": {"type": "task_active"}}}, "condition 'Task Active'"),
+    ({"conditions": {"approval": {"type": "x"}}}, "is a keyword"),
+    ({"conditions": {"task_active": "yes"}}, "expected an object with a 'type'"),
+    ({"approval_ttl_seconds": {"wizard": 600}}, "'wizard' is not a role"),
+    ({"approval_ttl_seconds": {"supervisor": 0}}, "positive number of seconds"),
+    ({"approval_ttl_seconds": {"supervisor": "10 min"}}, "positive number of seconds"),
+    ({"levels": "admin"}, "levels: expected a list"),
+    ({"classifications": ["secret"]}, "classifications: expected an object"),
+])
+def test_bad_runtime_vocabulary_is_rejected(change, expected):
+    with pytest.raises(ConfigError, match=expected):
+        Organization.from_dict({**VALID, **RUNTIME, **change})

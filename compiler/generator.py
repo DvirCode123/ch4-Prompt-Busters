@@ -1,43 +1,54 @@
-"""Backend: IR rules -> the JSON document the runtime loads, plus the trace."""
+"""Backend: IR rules -> the JSON document the enforcer loads, plus the trace.
+
+The output follows the enforcer's contract (schema 1.1, see
+enforcer_and_agent/.../docs/GROUP1_policy_contract.md). Its loader rejects any
+field or condition type it does not know, so nothing extra is written here.
+"""
 from __future__ import annotations
 
-from .ir import Approval, Condition, Rule, TimeWindow
+from .ir import Named, Rule, TimeWindow
+from .semantic import Organization
 
 
-def emit(rules: list[Rule], timezone: str) -> dict:
-    return {
-        "schema_version": "1.0",
+def emit(rules: list[Rule], org: Organization, source: str) -> dict:
+    text = {entry["source_policy"]: entry["text"] for entry in trace(rules, source)}
+    policy = {
+        "schema_version": "1.1",
         "default_effect": "deny",
         "combining_algorithm": "deny_overrides",
-        "rules": [_rule(r, timezone) for r in rules],
     }
+    if org.levels is not None:
+        policy["levels"] = org.levels
+    if org.classifications is not None:
+        policy["classifications"] = org.classifications
+    policy["rules"] = [_rule(r, org, text[r.source.policy_id]) for r in rules]
+    return policy
 
 
-def _rule(r: Rule, timezone: str) -> dict:
+def _rule(r: Rule, org: Organization, source_text: str) -> dict:
     out = {
         "id": r.id,
+        "source_policy": r.source.policy_id,
+        "source_text": source_text,
         "effect": r.effect,
         "subject_role": r.source.subject,
         "action": r.source.action,
         "resource": r.source.resource,
     }
-    conditions = [_condition(c, timezone) for c in r.conditions]
-    if len(conditions) == 1:
-        out["condition"] = conditions[0]
-    elif conditions:
-        out["condition"] = {"type": "all", "conditions": conditions}
+    if r.conditions:
+        out["conditions"] = [_condition(c, org) for c in r.conditions]
+    if r.approver is not None:
+        out["approval"] = {"approver_role": r.approver,
+                           "ttl_seconds": org.approval_ttl[r.approver]}
     return out
 
 
-def _condition(c: Condition, timezone: str) -> dict:
+def _condition(c, org: Organization) -> dict:
     if isinstance(c, TimeWindow):
         kind = "time_range" if c.inside else "outside_time_range"
-        return {"type": kind, "start": c.start, "end": c.end, "timezone": timezone}
-    if isinstance(c, Approval):
-        kind = "approval" if c.given else "no_approval"
-        # The approver is never the requester. Spelled out so that the rule the
-        # runtime enforces is in the artifact and not only in a document.
-        return {"type": kind, "approver_role": c.role, "allow_self_approval": False}
+        return {"type": kind, "start": c.start, "end": c.end, "timezone": org.timezone}
+    if isinstance(c, Named):
+        return dict(org.conditions[c.name])
     raise TypeError(f"cannot emit condition: {c!r}")
 
 

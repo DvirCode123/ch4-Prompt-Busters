@@ -8,6 +8,7 @@ Grammar (EBNF):
     condition  ::= atom ( "AND" atom )*
     atom       ::= "TIME" "BETWEEN" TIME_LITERAL "AND" TIME_LITERAL
                  | "APPROVAL" "BY" IDENT
+                 | IDENT                      (a runtime condition, e.g. task_active)
 
     (subject, action, resource are the three IDENTs, in that order)
 
@@ -23,8 +24,8 @@ The parser checks syntax only; it never looks at what the names mean.
 """
 from __future__ import annotations
 
-from .ast import (ApprovalRequired, Condition, Effect, Policy, Program,
-                  TimeBetween, TimeOfDay)
+from .ast import (ApprovalRequired, Condition, Effect, NamedCondition, Policy,
+                  Program, TimeBetween, TimeOfDay)
 from .diagnostics import CompilationError, Diagnostic
 from .lexer import Lexer, Token, TokenType
 
@@ -186,9 +187,14 @@ class Parser:
             self._expect(TokenType.BY, "'BY'")
             role = self._expect(TokenType.IDENT, "an approver role").text
             return ApprovalRequired(role, tok.line, tok.column)
+        # A bare name is a runtime condition (e.g. task_active). `NAME:` is not:
+        # that is the label of the next policy.
+        if tok.type is TokenType.IDENT and self._peek().type is not TokenType.COLON:
+            self._advance()
+            return NamedCondition(tok.text, tok.line, tok.column)
         found = "end of input" if tok.type is TokenType.EOF else repr(tok.text)
         raise _SyntaxError(Diagnostic(
-            "E104", f"Expected a condition (TIME BETWEEN ... or APPROVAL BY ...), found {found}",
+            "E104", f"Expected a condition (TIME BETWEEN ..., APPROVAL BY ... or a condition name), found {found}",
             tok.line, tok.column))
 
     def _time_literal(self) -> TimeOfDay:

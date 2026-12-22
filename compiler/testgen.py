@@ -1,13 +1,13 @@
-"""Generate allow/deny test cases for the runtime from the compiled rules.
+"""Generate test cases for the runtime from the compiled rules.
 
 For every time window the cases sit on both sides of both edges (07:59, 08:00,
-17:59, 18:00), once for each combination of approvals. The expected decision
-comes from the IR, so a runtime that disagrees with a case does not enforce
-the policy that was compiled.
+17:59, 18:00), once for each combination of named conditions. The expected
+decision comes from the IR, so a runtime that disagrees with a case does not
+enforce the policy that was compiled.
 """
 from __future__ import annotations
 
-from .analysis import approver_sets, decide, format_time, matching, to_minutes
+from .analysis import decide, fact_sets, format_time, matching, target, to_minutes
 from .ir import Rule, TimeWindow
 from .report import targets
 from .semantic import Organization
@@ -17,17 +17,17 @@ NOON = 12 * 60
 
 def generate_tests(rules: list[Rule], org: Organization) -> list[dict]:
     cases = []
-    for target in targets(org):
-        own = [r for r in rules if (r.source.subject, r.source.action, r.source.resource) == target]
+    for goal in targets(org):
+        own = [r for r in rules if target(r) == goal]
         for minute in _interesting_minutes(own):
-            for approved_by in approver_sets(own):
-                applied = matching(own, target, minute, approved_by)
-                expected = decide(own, target, minute, approved_by)
-                role, action, resource = target
+            for true_facts in fact_sets(own):
+                applied = matching(own, goal, minute, true_facts)
+                expected = decide(own, goal, minute, true_facts)
+                role, action, resource = goal
                 cases.append({
                     "id": f"T{len(cases) + 1:03d}",
                     "request": {"role": role, "action": action, "resource": resource},
-                    "context": {"time": format_time(minute), "approved_by": list(approved_by)},
+                    "context": {"time": format_time(minute), "conditions": list(true_facts)},
                     "expected": expected,
                     # The rules that decide the outcome; empty means "denied by default".
                     "because": [r.id for r in applied if r.effect == expected],

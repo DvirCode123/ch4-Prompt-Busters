@@ -1,9 +1,23 @@
 {
   "timezone": "Asia/Jerusalem",
-  "roles": ["minion", "supervisor", "security_officer"],
+  "roles": ["minion", "armory_manager", "security_officer"],
   "resources": {
-    "avl_database": ["read", "write"],
-    "vault_credentials": ["read", "export"],
-    "shrink_ray": ["withdraw"]
-  }
+    "file": ["read", "decrypt", "send"],
+    "text": ["send"],
+    "company_form": ["submit"],
+    "strategic_form": ["submit"],
+    "armory": ["open"]
+  },
+  "conditions": {
+    "task_active": {"type": "task_active"},
+    "resource_in_task": {"type": "resource_in_task"},
+    "destination_approved": {"type": "destination_approved"},
+    "requester_cleared_for_file": {"type": "clearance_covers", "holder": "subject", "data": "resource"},
+    "recipient_cleared_for_file": {"type": "clearance_covers", "holder": "recipient", "data": "resource"},
+    "recipient_cleared_for_session": {"type": "clearance_covers", "holder": "recipient", "data": "session_taint"},
+    "destination_cleared_for_session": {"type": "clearance_covers", "holder": "destination", "data": "session_taint"}
+  },
+  "approval_ttl_seconds": {"armory_manager": 600, "security_officer": 900},
+  "levels": ["default", "worker", "admin"],
+  "classifications": {"public": "default", "confidential": "worker", "top_secret": "admin"}
 }

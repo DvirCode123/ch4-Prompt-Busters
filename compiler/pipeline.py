@@ -28,5 +28,5 @@ def compile_policy(source: str, org: Organization) -> Compiled:
     if errors:
         raise CompilationError(errors)
     rules = lower(program)
-    return Compiled(emit(rules, org.timezone), trace(rules, source), analyze(rules),
+    return Compiled(emit(rules, org, source), trace(rules, source), analyze(rules),
                     generate_tests(rules, org), effective_permissions(rules, org))

@@ -69,7 +69,7 @@ def test_english_to_compiled_policy(org):
     assert rules[1]["effect"] == "deny"
 
     assert (
-        rules[1]["condition"]["type"]
+        rules[1]["conditions"][0]["type"]
         == "outside_time_range"
     )
 

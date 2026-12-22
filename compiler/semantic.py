@@ -3,12 +3,11 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo
 
-from .ast import ApprovalRequired, Effect, Policy, Program, TimeBetween
+from .ast import ApprovalRequired, Effect, NamedCondition, Policy, Program, TimeBetween
 from .diagnostics import Diagnostic
-from .ir import DENY_SUFFIXES
 from .lexer import KEYWORDS
 
 _NAME = re.compile(r"[a-z_][a-z0-9_\-]*\Z")   # a lower-case DSL identifier
@@ -23,6 +22,12 @@ class Organization:
     timezone: str
     roles: frozenset[str]
     resources: dict[str, frozenset[str]]   # resource -> actions it supports
+    # Conditions only the runtime can evaluate: DSL name -> the condition object
+    # the runtime expects, copied into policy.json as it is.
+    conditions: dict[str, dict] = field(default_factory=dict)
+    approval_ttl: dict[str, int] = field(default_factory=dict)   # approver role -> seconds
+    levels: list | None = None             # passed through to policy.json
+    classifications: dict | None = None    # passed through to policy.json
 
     @classmethod
     def load(cls, path) -> Organization:
@@ -62,10 +67,36 @@ class Organization:
             else:
                 problems += _name_problems(f"action of {name}", actions)
 
+        conditions = raw.get("conditions", {})
+        if not isinstance(conditions, dict):
+            problems.append("conditions: expected an object")
+            conditions = {}
+        problems += _name_problems("condition", list(conditions))
+        for name, body in conditions.items():
+            if not isinstance(body, dict) or not isinstance(body.get("type"), str):
+                problems.append(f"conditions.{name}: expected an object with a 'type'")
+
+        ttl = raw.get("approval_ttl_seconds", {})
+        if not isinstance(ttl, dict):
+            problems.append("approval_ttl_seconds: expected an object")
+            ttl = {}
+        for role, seconds in ttl.items():
+            if role not in roles:
+                problems.append(f"approval_ttl_seconds: {role!r} is not a role")
+            if not isinstance(seconds, int) or isinstance(seconds, bool) or seconds <= 0:
+                problems.append(f"approval_ttl_seconds.{role}: expected a positive number of seconds")
+
+        levels, classifications = raw.get("levels"), raw.get("classifications")
+        if levels is not None and not isinstance(levels, list):
+            problems.append("levels: expected a list")
+        if classifications is not None and not isinstance(classifications, dict):
+            problems.append("classifications: expected an object")
+
         if problems:
             raise ConfigError("\n".join(problems))
         return cls(timezone, frozenset(roles),
-                   {name: frozenset(actions) for name, actions in resources.items()})
+                   {name: frozenset(actions) for name, actions in resources.items()},
+                   conditions, ttl, levels, classifications)
 
 
 def _name_problems(kind: str, names: list) -> list[str]:
@@ -92,6 +123,38 @@ def check(program: Program, org: Organization) -> list[Diagnostic]:
         else:
             label_line[p.policy_id] = p.line
         errors += _check_policy(p, org)
+    errors += _check_exclusive(program)
+    return errors
+
+
+def _check_exclusive(program: Program) -> list[Diagnostic]:
+    """Restrictions that hold only while no second ALLOW covers the same action.
+
+    Two kinds of policy rely on the default being deny:
+      * APPROVAL BY: the approval rule applies only while its other conditions
+        hold. Outside them, another ALLOW would grant the action with no approval.
+      * ONLY WHEN <named condition>: the runtime has no "condition does not hold"
+        test, so ONLY cannot become a deny rule.
+    A second ALLOW for the same role, action and resource would bypass either
+    one without any warning at run time, so it is a compile error.
+    """
+    errors = []
+    for p in program.policies:
+        named = [c.name for c in p.conditions if isinstance(c, NamedCondition)]
+        approver = next((c.approver_role for c in p.conditions
+                         if isinstance(c, ApprovalRequired)), None)
+        if approver:
+            why = f"requires approval by {approver}"
+        elif p.only and named:
+            why = f"says ONLY WHEN {', '.join(named)}"
+        else:
+            continue
+        for q in program.policies:
+            same_target = (q.subject, q.action, q.resource) == (p.subject, p.action, p.resource)
+            if q is not p and q.effect is Effect.ALLOW and same_target:
+                errors.append(_error(
+                    "E213", f"{q.policy_id} also allows {p.action} {p.resource}, but {p.policy_id} "
+                    f"{why}; a second ALLOW could bypass that, so merge the two policies", q))
     return errors
 
 
@@ -118,19 +181,21 @@ def _check_policy(p: Policy, org: Organization) -> list[Diagnostic]:
             errors.append(_error(
                 "E209", f"time window {t.start}-{t.end} is empty or crosses midnight", t))
 
-    if p.only and len(p.conditions) > len(DENY_SUFFIXES):
-        errors.append(_error(
-            "E212", f"ONLY WHEN supports at most {len(DENY_SUFFIXES)} conditions", p))
+    approvals = [c for c in p.conditions if isinstance(c, ApprovalRequired)]
+    if len(approvals) > 1:
+        errors.append(_error("E211", "at most one APPROVAL BY per policy", approvals[1]))
+    for a in approvals:
+        if p.effect is Effect.DENY:
+            errors.append(_error("E212", "APPROVAL BY is only meaningful on ALLOW", a))
+        if a.approver_role not in org.roles:
+            errors.append(_error("E210", _unknown("approver role", a.approver_role, org.roles), a))
+        elif a.approver_role not in org.approval_ttl:
+            errors.append(_error(
+                "E215", f"no approval_ttl_seconds for {a.approver_role!r} in the organization file", a))
 
-    approvers = set()
     for c in p.conditions:
-        if not isinstance(c, ApprovalRequired):
-            continue
-        if c.approver_role not in org.roles:
-            errors.append(_error("E210", _unknown("approver role", c.approver_role, org.roles), c))
-        if c.approver_role in approvers:
-            errors.append(_error("E211", f"approval by {c.approver_role!r} is listed twice", c))
-        approvers.add(c.approver_role)
+        if isinstance(c, NamedCondition) and c.name not in org.conditions:
+            errors.append(_error("E214", _unknown("condition", c.name, org.conditions), c))
     return errors
 
 
