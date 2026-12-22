@@ -5,7 +5,7 @@ compiler can tell that a rule is well-formed, not that it says what was meant.
 """
 from __future__ import annotations
 
-from .analysis import DAY, approver_sets, decide, format_ranges
+from .analysis import DAY, STRENGTH, fact_sets, format_ranges, matching, target
 from .ir import Rule
 from .semantic import Organization
 
@@ -19,23 +19,35 @@ def targets(org: Organization):
 
 def effective_permissions(rules: list[Rule], org: Organization) -> list[str]:
     lines = []
-    for target in targets(org):
-        own = [r for r in rules if (r.source.subject, r.source.action, r.source.resource) == target]
-        lines.append("  ".join(f"{part:<18}" for part in target) + _when(own, target))
+    for goal in targets(org):
+        own = [r for r in rules if target(r) == goal]
+        lines.append("  ".join(f"{part:<16}" for part in goal) + _when(own, goal))
     return lines
 
 
-def _when(rules: list[Rule], target) -> str:
+def _when(rules: list[Rule], goal) -> str:
     if not rules:
         return "never (no policy)"
     granted, seen = [], []
-    for approved_by in approver_sets(rules):
-        allowed = frozenset(m for m in DAY if decide(rules, target, m, approved_by) == "allow")
-        # Skip a combination that adds nothing over one that needs fewer approvals.
-        if allowed and not any(allowed <= earlier for earlier in seen):
-            when = "always" if allowed == DAY else format_ranges(allowed)
-            if approved_by:
-                when += " with approval by " + " and ".join(approved_by)
-            granted.append(when)
-        seen.append(allowed)
+    for true_facts in fact_sets(rules):
+        # minutes of the day, split by what the runtime would answer
+        outcome: dict[str, set[int]] = {}
+        for minute in DAY:
+            applied = matching(rules, goal, minute, true_facts)
+            effect = next((e for e in STRENGTH if any(r.effect == e for r in applied)), "deny")
+            if effect == "require_approval":
+                roles = sorted({r.approver for r in applied if r.effect == effect})
+                effect = "with approval by " + " and ".join(roles)
+            if effect != "deny":
+                outcome.setdefault(effect, set()).add(minute)
+        # Skip a combination that adds nothing over one that needs fewer conditions.
+        if outcome and outcome not in seen:
+            for effect, minute_set in sorted(outcome.items()):
+                when = "always" if minute_set == DAY else format_ranges(frozenset(minute_set))
+                if true_facts:
+                    when += " when " + ", ".join(true_facts)
+                if effect != "allow":
+                    when += " " + effect
+                granted.append(when)
+        seen.append(outcome)
     return "; ".join(granted) or "never"

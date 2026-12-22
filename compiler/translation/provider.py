@@ -44,6 +44,7 @@ class OpenAICompatibleProvider:
         req = urllib.request.Request(
             cfg.base_url.rstrip("/") + "/chat/completions", data=body, method="POST",
             headers={"Content-Type": "application/json",
+                     "User-Agent": "avl-policy-compiler/1.0",
                      "Authorization": f"Bearer {cfg.api_key}"})
         try:
             with urllib.request.urlopen(req, timeout=cfg.timeout) as resp:

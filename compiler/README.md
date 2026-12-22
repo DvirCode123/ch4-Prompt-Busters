@@ -32,6 +32,7 @@ policy    ::= [ LABEL ":" ] ("ALLOW"|"DENY") subject "TO" action resource
 condition ::= atom ( "AND" atom )*
 atom      ::= "TIME" "BETWEEN" HH:MM "AND" HH:MM
             | "APPROVAL" "BY" role
+            | NAME                     (a runtime condition, e.g. task_active)
 ```
 
 Rules:

@@ -1,124 +1,101 @@
-# Compiled policy format (compiler -> runtime)
+# Compiler output and how it reaches the enforcer
 
-`python -m compiler policies/avl.policy` writes four files into `compiled/`:
-`policy.json`, `trace.json`, `tests.json` and `permissions.txt`. They are
-written only if the whole compilation succeeds.
+    python -m compiler policies/avl.policy
+
+writes four files into `compiled/`, and only if the whole compilation succeeds:
+
+| file | for |
+|---|---|
+| `policy.json` | the enforcer. Start it with `AVL_POLICY=compiled/policy.json` |
+| `trace.json` | audit: source policy -> line, text, generated rule ids |
+| `tests.json` | generated allow / deny / require_approval cases |
+| `permissions.txt` | a person: what the policy grants once all rules are combined |
 
 ## policy.json
 
-```json
-{
-  "schema_version": "1.0",
-  "default_effect": "deny",
-  "combining_algorithm": "deny_overrides",
-  "rules": [ ... ]
-}
-```
+The format is the enforcer's, schema 1.1. Its own description is the authority:
+`enforcer_and_agent/final last version/avl/docs/GROUP1_policy_contract.md`.
+The enforcer's loader rejects unknown fields and condition types, so the
+compiler writes nothing outside that contract.
+`tests/test_enforcer_contract.py` loads the compiled project policy with the
+enforcer's real loader.
 
-Decision for a request: collect the rules whose `subject_role`, `action` and
-`resource` equal the request's and whose condition holds. If any of them is
-`deny`, deny. Otherwise allow if there is at least one. Otherwise deny.
+How the policy language maps to it:
 
-A rule:
-
-| field | meaning |
+| in the policy | in policy.json |
 |---|---|
-| `id` | `<policy label>-<letter>`, e.g. `AVL-001-B` |
-| `effect` | `allow` or `deny` |
-| `subject_role`, `action`, `resource` | exact, lower-case names from `config/organization.json` |
-| `condition` | optional. No key at all means the rule always applies |
+| `ALLOW` / `DENY` | `"effect": "allow"` / `"deny"` |
+| `TIME BETWEEN a AND b` | condition `time_range` (start included, end excluded) |
+| a bare name, e.g. `task_active` | the condition object declared for that name in `config/organization.json` |
+| `APPROVAL BY role` | the rule's effect becomes `require_approval`, with `"approval": {"approver_role", "ttl_seconds"}` |
+| `ONLY WHEN ... TIME BETWEEN a AND b` | one more rule: `deny` with `outside_time_range` |
+| label `AVL-203` | rule ids `AVL-203-A`, `AVL-203-B`, and `source_policy` / `source_text` on each rule |
 
-Condition types:
+`timezone`, `approval_ttl_seconds`, `levels` and `classifications` come from
+`config/organization.json`.
 
-| type | fields | holds when |
-|---|---|---|
-| `time_range` | `start`, `end`, `timezone` | `start <= now < end` (local time, `HH:MM`) |
-| `outside_time_range` | same | exactly when `time_range` does not hold |
-| `approval` | `approver_role`, `allow_self_approval` | a valid approval by that role exists for this request |
-| `no_approval` | same | exactly when `approval` does not hold |
-| `all` | `conditions` (list) | every listed condition holds |
+### Approval cannot be bypassed by another ALLOW
 
-Notes for the runtime:
+The enforcer ranks effects: deny, then require_approval, then allow. While an
+approval rule applies, no ALLOW can win over it. But the approval rule applies
+only while its other conditions hold (its time window, its named conditions);
+outside them a second ALLOW on the same action would grant it with no approval.
+The compiler closes that gap statically: a policy with `APPROVAL BY` must be the
+only ALLOW for its role, action and resource, otherwise compilation fails (E213).
 
-- `end` is exclusive: 18:00 itself is outside 08:00-18:00.
-- Windows never cross midnight; the compiler rejects those.
-- `allow_self_approval` is always `false`: an approval given by the requester
-  does not count, whatever role the requester has.
-- An unknown condition type must be treated as an error and the request denied.
+The enforcer itself guarantees that the approver is a different person, in the
+right role, and that the approval is single-use and bound to the exact call.
 
-### Trusted context and failing closed
+### ONLY WHEN and named conditions
 
-The request tells the runtime who is asking and for what. Everything a
-condition is evaluated against must come from the runtime's own sources, never
-from the agent's message:
-
-- the requester's role: from the authenticated session;
-- the time: from the runtime's clock, converted to the rule's `timezone`;
-- approvals: from the runtime's own approval records, bound to this requester,
-  action and resource, and still valid.
-
-If any of these cannot be obtained (no authenticated identity, clock or
-timezone data unavailable, approval store unreachable), the request is denied.
-The same applies if `policy.json` is missing or cannot be parsed. A condition
-that cannot be evaluated never counts as holding, and never counts as not
-holding in a way that would let an allow rule win.
-
-## trace.json
-
-One entry per source policy: its label, line, source text, the kind of
-transformation (`allow`, `deny`, `allow_only`) and the ids of the rules it
-produced. Use it to go from a rule id in the audit log back to the policy text.
-
-The source text is found by line number. If two policies start on the same
-line, both entries show that whole line.
+`ONLY WHEN` means the action is forbidden whenever the conditions do not hold,
+even if another policy allows it. For a time window that is a deny rule. The
+enforcer has no negated form of the named conditions, so for those the same
+static rule applies: a second ALLOW for the same role, action and resource is a
+compile error (E213). With deny as the default, nothing else can grant the action.
 
 ## tests.json
 
-Allow/deny cases generated from the compiled rules, on both sides of every
-time-window edge and for every combination of approvals:
-
 ```json
 {
-  "id": "T005",
-  "request": {"role": "minion", "action": "withdraw", "resource": "shrink_ray"},
-  "context": {"time": "08:00", "approved_by": []},
-  "expected": "deny",
-  "because": ["AVL-002-B"]
+  "id": "T041",
+  "request": {"role": "minion", "action": "open", "resource": "armory"},
+  "context": {"time": "08:00", "conditions": ["task_active"]},
+  "expected": "require_approval",
+  "because": ["AVL-302-A"]
 }
 ```
 
-`context` is what the runtime normally takes from trusted sources: local time
-in the policy timezone, and the roles that approved this request (the requester
-excluded). `because` lists the rules that decide the outcome; an empty list
-means denied by default. The runtime should pass every case.
-
-## permissions.txt
-
-One line per role, action and resource in the organization: when it is
-allowed once all rules are combined. Read it before deploying a policy,
-especially one that was translated from English by an LLM.
+`context.conditions` lists the named conditions that hold; all others do not.
+`because` lists the rules that decide the outcome; an empty list means denied
+by default. The expected decisions are computed from the compiled rules, so
+they show that a runtime enforces what was compiled. They do not show that the
+English was translated correctly; `permissions.txt` is for that.
 
 ## Limits
 
 - The four files are each replaced atomically, but not as one unit.
-  `policy.json` is replaced last, so an interrupted run leaves the old policy
-  in place; the other three files may then be newer than the policy.
-- `ONLY WHEN` takes at most 25 conditions (deny rule ids run from `-B` to `-Z`).
-  More is a compile error (E212), never a silently dropped condition.
-- Time windows cannot cross midnight and there are no days of the week.
-- Rules match exact names. There are no wildcards and no role hierarchy.
+  `policy.json` is replaced last, so an interrupted run leaves the old policy.
+- One `TIME BETWEEN` and one `APPROVAL BY` per policy. Time windows cannot cross
+  midnight (the enforcer could, the analysis cannot).
+- Rules match exact names. There are no wildcards. Levels are used only through
+  the `clearance_covers` conditions, not as a rule's own `level`.
+- The trace finds source text by line number. Two policies that start on the
+  same line both show that whole line.
 
-## Compiler diagnostics
+## Diagnostics
 
 | range | stage |
 |---|---|
 | E0xx, E1xx | lexer, parser |
 | E2xx | semantic checks against `config/organization.json` |
-| W3xx | analysis, per generated rule: W301 never takes effect, W302 partly overridden, W303 redundant |
+| W3xx | analysis, per generated rule |
 
-W301 is exact: it also reports an allow rule that several deny rules cover only
-together. W302 and W303 compare two rules at a time.
+W301 never takes effect (exact: also when several deny rules cover it only
+together). W302 partly overridden by a deny. W303 redundant. W302 and W303
+compare two rules at a time.
 
 `config/organization.json` is validated before anything is compiled: a known
-IANA timezone, and role, resource and action names that are lower-case
-identifiers of the policy language and not one of its keywords.
+IANA timezone; role, resource, action and condition names that are lower-case
+identifiers of the policy language and not one of its keywords; a positive
+`approval_ttl_seconds` for existing roles.

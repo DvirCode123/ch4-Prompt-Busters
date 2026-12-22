@@ -1,9 +1,25 @@
-# AVL security policy (example - replace with the team's final policies)
+# AVL security policy. The English text of each policy is in SCENARIO.md.
 
-AVL-001: ALLOW minion TO read vault_credentials
-         ONLY WHEN TIME BETWEEN 08:00 AND 18:00
+# Policy 1 - Mission-Bound Authorization
+AVL-101: ALLOW minion TO read file
+         ONLY WHEN task_active AND resource_in_task
+AVL-102: ALLOW minion TO decrypt file
+         ONLY WHEN task_active AND resource_in_task AND requester_cleared_for_file
 
-AVL-002: ALLOW minion TO withdraw shrink_ray
-         ONLY WHEN APPROVAL BY supervisor AND TIME BETWEEN 08:00 AND 18:00
+# Policy 2 - Sensitive Data Exfiltration Prevention
+AVL-201: ALLOW minion TO send file
+         ONLY WHEN task_active AND resource_in_task
+         AND recipient_cleared_for_file AND recipient_cleared_for_session
+AVL-202: ALLOW minion TO send text
+         ONLY WHEN task_active AND recipient_cleared_for_session
+AVL-203: ALLOW minion TO submit company_form
+         ONLY WHEN task_active AND destination_approved AND destination_cleared_for_session
+         AND TIME BETWEEN 08:00 AND 18:00
 
-AVL-003: DENY minion TO export vault_credentials
+# Policy 3 - High-Impact Action Approval
+AVL-301: ALLOW minion TO submit strategic_form
+         ONLY WHEN task_active AND destination_approved AND destination_cleared_for_session
+         AND APPROVAL BY security_officer
+AVL-302: ALLOW minion TO open armory
+         WHEN task_active AND TIME BETWEEN 08:00 AND 18:00
+         AND APPROVAL BY armory_manager

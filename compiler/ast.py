@@ -58,8 +58,21 @@ class ApprovalRequired:
     column: int = 0
 
 
+@dataclass(frozen=True)
+class NamedCondition:
+    """Condition written as a bare name, e.g. `task_active`.
+
+    The name stands for a fact that only the runtime can evaluate. Which names
+    exist, and what they mean to the runtime, is declared in the organization
+    file; the parser only records the name.
+    """
+    name: str
+    line: int = 0
+    column: int = 0
+
+
 # Any condition that can appear after WHEN.
-Condition = TimeBetween | ApprovalRequired
+Condition = TimeBetween | ApprovalRequired | NamedCondition
 
 
 @dataclass(frozen=True)
