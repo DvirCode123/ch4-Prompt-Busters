@@ -16,7 +16,9 @@ statements, and report anything else under "issues".
 ## DSL grammar
   policy    ::= LABEL ":" ("ALLOW"|"DENY") role "TO" action resource [["ONLY"] "WHEN" condition]
   condition ::= atom ("AND" atom)*
-  atom      ::= "TIME" "BETWEEN" HH:MM "AND" HH:MM | "APPROVAL" "BY" role
+  atom      ::= "TIME" "BETWEEN" HH:MM "AND" HH:MM
+              | "APPROVAL" "BY" role
+              | NAME
 Keywords (case-insensitive, reserved): ALLOW DENY TO WHEN ONLY TIME BETWEEN AND APPROVAL BY
 One policy per statement; no semicolons; '#' starts a comment.
 Every policy needs a UNIQUE label such as AVL-001, AVL-002, ... (letters, digits, '-', '_').
@@ -26,16 +28,37 @@ Names are lowercase with underscores.
 Roles: {roles}
 Resources and their valid actions:
 {resources}
+Available named conditions:
+{conditions}
 
 ## Semantics
 - ALLOW grants; DENY forbids. Deny overrides allow; the default is deny.
 - WHEN adds a condition to a single rule.
 - ONLY WHEN means the action is permitted exclusively when the conditions hold,
-  even if other ALLOW policies exist. Use it for English like "only", "solely",
-  "must not ... unless". It is valid only with ALLOW.
+  even if other ALLOW policies exist.- Use ALLOW ... ONLY WHEN only when the English
+  policy explicitly grants permission subject to
+  mandatory conditions.
+
+- A prohibition outside a condition does not
+  automatically grant permission inside it.
+
+- Never introduce an ALLOW permission that is not
+  explicitly granted by the English source.
+
+- If the requested restriction cannot be represented
+  without introducing additional permissions,
+  return status "unsupported".
 - TIME BETWEEN a AND b is half-open: a <= time < b, same day, 24h clock.
 - APPROVAL BY role: an approval by someone holding that role is required.
 - "must not X" / "may never X" => DENY with no condition (or the stated condition).
+- Named conditions represent trusted runtime predicates.
+  Use only the condition names declared in the organization
+  vocabulary.
+- Never invent new named conditions.
+- Multiple named conditions may be combined using AND.
+- APPROVAL BY role requests an approval requirement.
+  It is allowed only in ALLOW policies.
+  At most one APPROVAL BY clause is allowed per policy.
 
 ## NOT supported (report status "unsupported", do not approximate)
 Days of the week, dates, windows crossing midnight, role hierarchies or
@@ -63,18 +86,36 @@ Output: {{"status":"unsupported","dsl":"","issues":["Days of the week are not su
 
 Input: Minions may access the database after hours if necessary.
 Output: {{"status":"ambiguous","dsl":"","issues":["'if necessary' has no enforceable meaning."]}}
+
+Input: Minions may read the AVL database only when
+their task is active and the resource belongs to their task.
+
+Output: {{"status":"ok","dsl":"AVL-001: ALLOW minion TO read avl_database ONLY WHEN task_active AND resource_in_task","issues":[]}}
 """
 
 
-def build_system_prompt(roles, resources) -> str:
-    """Fill the system prompt with the real organization vocabulary.
+def build_system_prompt(
+    roles,
+    resources,
+    conditions=(),
+) -> str:
+    """Fill the prompt with the organization vocabulary."""
 
-    Args:
-        roles: iterable of role names.
-        resources: mapping resource -> iterable of actions.
-    """
-    res_lines = "\n".join(f"  - {r}: {', '.join(acts)}" for r, acts in resources.items())
-    return _SYSTEM.format(roles=", ".join(roles), resources=res_lines)
+    res_lines = "\n".join(
+        f"  - {resource}: {', '.join(sorted(actions))}"
+        for resource, actions in sorted(resources.items())
+    )
+
+    condition_lines = "\n".join(
+        f"  - {condition}"
+        for condition in sorted(conditions)
+    )
+
+    return _SYSTEM.format(
+        roles=", ".join(sorted(roles)),
+        resources=res_lines,
+        conditions=condition_lines or "None",
+    )
 
 
 def build_user_message(source: str) -> str:

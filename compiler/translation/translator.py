@@ -25,17 +25,23 @@ MAX_RESPONSE_CHARS = 50_000
 
 @dataclass(frozen=True)
 class Vocabulary:
-    """The organization's names, as given to the translator."""
+    """The organization's vocabulary available to the translator."""
+
     roles: tuple[str, ...]
     resources: Mapping[str, tuple[str, ...]]
+    conditions: tuple[str, ...] = ()
 
     @classmethod
     def from_org(cls, org) -> "Vocabulary":
-        """Adapter for the backend's Organization (expects `.roles` and
-        `.resources` = {resource: actions}). Adjust here if the real
-        attribute names differ."""
-        return cls(tuple(org.roles),
-                   {r: tuple(a) for r, a in org.resources.items()})
+        return cls(
+            roles=tuple(sorted(org.roles)),
+            resources={
+                resource: tuple(sorted(actions))
+                for resource, actions
+                in sorted(org.resources.items())
+            },
+            conditions=tuple(sorted(org.conditions)),
+        )
 
 
 @dataclass(frozen=True)
@@ -178,8 +184,14 @@ def translate(source: str, vocab: Vocabulary, provider: LLMProvider) -> Translat
         raise ValueError("English policy text is empty")
     if len(source) > MAX_SOURCE_CHARS:
         raise ValueError(f"English policy text exceeds {MAX_SOURCE_CHARS} characters")
-    raw = provider.complete(build_system_prompt(vocab.roles, vocab.resources),
-                            build_user_message(source))
+    raw = provider.complete(
+        build_system_prompt(
+            vocab.roles,
+            vocab.resources,
+            vocab.conditions,
+        ),
+        build_user_message(source),
+    )
     result = _parse_response(raw)
     if result.status == "ok":
         _check_candidate(result.dsl, vocab)

@@ -26,9 +26,17 @@ class LLMConfig:
         of guessing. A malformed LLM_TIMEOUT also counts as misconfiguration.
         """
         env = os.environ if env is None else env
-        key = env.get("LLM_API_KEY", "").strip()
+        key = (
+                env.get("LLM_API_KEY", "").strip()
+                or env.get("TF_API_KEY", "").strip()
+        )
+
+        base = (
+                env.get("LLM_BASE_URL", "").strip()
+                or env.get("TF_BASE_URL", "").strip()
+        )
+
         model = env.get("LLM_MODEL", "").strip()
-        base = env.get("LLM_BASE_URL", "").strip()
         if not (key and model and base):
             return None
         try:
